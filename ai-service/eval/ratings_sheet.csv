@@ -1,0 +1,11 @@
+case_id,entries_text,summary,method,Facts(Y/N),Completeness(Y/N),Clarity(Y/N),invented_fact(Y/N),comments
+SYNTH-CIVIL-001,"[2026-09-12 | PETITION] Plaint Filed for Specific Performance. Fictional Plaintiff A filed a civil suit for specific performance of an agreement dated 02-05-2025 regarding Plot No. 12. Notice was issued to Fictional Defendant B for 28-09-2026.
+
+[2026-09-28 | ORDER] Counsel Appearance and Time for Written Statement. Counsel for Fictional Defendant B appeared and requested time to submit the written statement. The court granted adjournment until 14-10-2026.
+
+[2026-10-14 | ORDER] Written Statement Filed and Interim Stay Granted. Written statement was placed on record. Arguments on the interim stay application under Order 39 Rule 1 CPC were heard. Court granted status quo stay order and fixed the case for framing of issues on 02-11-2026.",Written Statement Filed and Interim Stay Granted. Arguments on the interim stay application under Order 39 Rule 1 CPC were heard. Court granted status quo stay order and fixed the case for framing of issues on 02-11-2026.,baseline (legalhub-baseline-v1),,,,,latency_ms=1.01
+SYNTH-CRIM-001,"[2026-10-01 | PETITION] Post-Arrest Bail Petition Under Section 497 CrPC. Post-arrest bail petition moved in synthetic FIR No. 101/26 registered under Section 420 PPC. Notice issued to the prosecution and police record summoned for 10-10-2026.
+
+[2026-10-10 | NOTE] Record Not Received. Investigating officer did not produce the case file in court. Matter adjourned to 19-10-2026 with warning to produce complete police record.
+
+[2026-10-19 | ORDER] Arguments Heard and Bail Granted. Police record produced and both sides heard on merits. Court held that offence requires further inquiry, granted bail subject to surety bonds of Rs. 50,000, and directed trial proceedings to start on 05-11-2026.","Matter adjourned to 19-10-2026 with warning to produce complete police record. Arguments Heard and Bail Granted. 50,000, and directed trial proceedings to start on 05-11-2026.",baseline (legalhub-baseline-v1),,,,,latency_ms=0.38

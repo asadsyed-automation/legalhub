@@ -1,112 +1,95 @@
+import apiClient from './client';
+
 /**
- * AI Microservice Client
- * Communicates with the FastAPI AI Document Summarizer & Bilingual Search microservice.
- * Provides graceful degradation when the service is unreachable or unconfigured.
+ * AI Petition History Tracker Client
+ * Routes all requests through the authenticated LegalHub Express backend
+ * (never directly to the private Python FastAPI AI microservice).
  */
 
-const AI_BASE_URL = import.meta.env.VITE_AI_URL || 'http://localhost:8000';
-const AI_REQUEST_TIMEOUT_MS = 6000;
+const FRONTEND_AI_TIMEOUT_MS = 11000;
 
 export const aiApi = {
   /**
-   * Summarizes previous case diary entries.
+   * Fetches an ephemeral 2-3 sentence summary of earlier diary entries for a case.
    *
-   * @param {Array<object>} entries - Array of case diary entries
-   * @param {number} [maxLength=200] - Word limit for the extractive summary
-   * @returns {Promise<{ available: boolean, summary?: string, error?: string, reason?: string }>}
+   * @param {string} caseId - Case UUID
+   * @returns {Promise<{ available: boolean, hasSummary: boolean, summary?: string|null, method?: string, model?: string, latencyMs?: number, reason?: string }>}
    */
-  summarizePreviousEntries: async (entries, maxLength = 200) => {
-    if (!entries || !Array.isArray(entries) || entries.length === 0) {
-      return { available: false, reason: 'no_entries' };
+  getPetitionSummary: async (caseId) => {
+    if (!caseId) {
+      return { available: false, hasSummary: false, reason: 'missing_case_id' };
     }
-
-    // Extract text from the latest entries (prioritize hearing or order entries, otherwise recent entries)
-    const sorted = [...entries].sort((a, b) => {
-      const dateA = new Date(a.entryDate || a.createdAt || 0);
-      const dateB = new Date(b.entryDate || b.createdAt || 0);
-      return dateB - dateA;
-    });
-
-    const recent = sorted.slice(0, 3);
-    const textPieces = recent
-      .map((e) => {
-        const typeLabel = e.entryType ? `[${e.entryType.toUpperCase()}] ` : '';
-        const title = e.title ? `${e.title}. ` : '';
-        const body = e.body || '';
-        return `${typeLabel}${title}${body}`.trim();
-      })
-      .filter((t) => t.length > 5);
-
-    const contentToSummarize = textPieces.join('\n\n');
-
-    if (!contentToSummarize || contentToSummarize.length < 10) {
-      return {
-        available: false,
-        reason: 'insufficient_text',
-        message: 'Previous entries do not contain sufficient text for AI summarization.',
-      };
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS);
 
     try {
-      const response = await fetch(`${AI_BASE_URL}/api/v1/ai/summarize`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          text: contentToSummarize,
-          language: 'auto',
-          max_length: maxLength,
-        }),
-        signal: controller.signal,
-      });
+      const res = await apiClient.post(
+        `/cases/${caseId}/ai-summary`,
+        {},
+        { timeout: FRONTEND_AI_TIMEOUT_MS }
+      );
+      const data = res?.data || {};
 
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
+      if (data.available === false) {
         return {
           available: false,
-          reason: 'unavailable',
-          message: `AI service returned HTTP ${response.status}`,
+          hasSummary: false,
+          summary: null,
+          method: data.method || 'none',
+          model: data.model || 'none',
+          latencyMs: data.latencyMs || 0,
+          reason: data.reason || 'unavailable',
         };
       }
 
-      const data = await response.json();
+      if (!data.hasSummary || !data.summary || data.summary === 'no summary') {
+        return {
+          available: true,
+          hasSummary: false,
+          summary: null,
+          method: data.method || 'none',
+          model: data.model || 'none',
+          latencyMs: data.latencyMs || 0,
+          reason: data.reason || 'no_summary',
+        };
+      }
+
       return {
         available: true,
+        hasSummary: true,
         summary: data.summary,
-        keyClauses: data.key_clauses || [],
-        entities: data.entities || {},
-        language: data.language || 'en',
-        wordCount: data.word_count || 0,
+        method: data.method || 'baseline',
+        model: data.model || 'legalhub-baseline-v1',
+        latencyMs: data.latencyMs || 0,
       };
     } catch (err) {
-      clearTimeout(timeoutId);
       return {
         available: false,
-        reason: 'unavailable',
-        error: err.message || 'Connection failed',
+        hasSummary: false,
+        summary: null,
+        method: 'none',
+        model: 'none',
+        latencyMs: 0,
+        reason: err?.message || 'unavailable',
       };
     }
   },
 
   /**
-   * Health check probe for AI microservice.
+   * Records metadata-only feedback (edited, copied, ignored) without sending case text.
    *
-   * @returns {Promise<boolean>}
+   * @param {string} caseId
+   * @param {{ action: 'edited' | 'copied' | 'ignored', method?: string, model?: string, latencyMs?: number }} metadata
    */
-  checkHealth: async () => {
+  logPetitionSummaryFeedback: async (caseId, metadata) => {
+    if (!caseId || !metadata?.action) return;
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
-      const res = await fetch(`${AI_BASE_URL}/health`, { signal: controller.signal });
-      clearTimeout(timeoutId);
-      return res.ok;
+      await apiClient.post(`/cases/${caseId}/ai-summary/feedback`, {
+        action: metadata.action,
+        method: metadata.method || 'unknown',
+        model: metadata.model || 'unknown',
+        latencyMs: Number(metadata.latencyMs) || 0,
+      });
     } catch {
-      return false;
+      // Telemetry failures must never disrupt advocate diary workflow
     }
   },
 };

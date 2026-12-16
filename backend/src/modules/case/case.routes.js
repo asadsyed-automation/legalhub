@@ -1,6 +1,8 @@
 const { Router } = require('express');
+const rateLimit = require('express-rate-limit');
 const caseController = require('./case.controller');
 const caseEntryController = require('./caseEntry.controller');
+const aiSummaryController = require('./aiSummary.controller');
 const hearingController = require('./hearing.controller');
 const documentController = require('./document.controller');
 const verifyToken = require('../../middleware/verifyToken');
@@ -16,7 +18,9 @@ const {
 const {
   createCaseEntrySchema,
   updateCaseEntrySchema,
-  queryCaseEntrySchema
+  queryCaseEntrySchema,
+  caseIdParamSchema,
+  aiSummaryFeedbackSchema
 } = require('./caseEntry.schemas');
 const {
   createHearingSchema,
@@ -42,6 +46,20 @@ const upload = multer({
 });
 
 const router = Router();
+
+// Per-user rate limiter for AI Petition History Tracker (20 reqs / 15 min per user in prod)
+const aiSummaryRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: () => Number(process.env.AI_SUMMARY_RATE_LIMIT_MAX) || 20,
+  skip: () => process.env.NODE_ENV === 'test' && process.env.TEST_ENABLE_AI_RATE_LIMIT !== 'true',
+  keyGenerator: (req) => (req.user && req.user.id ? `user:${req.user.id}` : req.ip),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many AI summary requests. Please wait a few minutes and enter diary notes manually.',
+    details: []
+  }
+});
 
 // Protect all case endpoints with JWT authentication
 router.use(verifyToken);
@@ -97,6 +115,22 @@ router.patch(
   requireApprovedLawyer,
   validate(updateCaseEntrySchema),
   caseEntryController.updateEntry
+);
+
+// AI Petition History Tracker (Lawyer / Assigned Associate only)
+router.post(
+  '/:id/ai-summary',
+  requireApprovedLawyer,
+  aiSummaryRateLimiter,
+  validate({ params: caseIdParamSchema }),
+  aiSummaryController.getPetitionSummary
+);
+
+router.post(
+  '/:id/ai-summary/feedback',
+  requireApprovedLawyer,
+  validate({ params: caseIdParamSchema, body: aiSummaryFeedbackSchema }),
+  aiSummaryController.logSummaryFeedback
 );
 
 // ==========================================

@@ -331,10 +331,39 @@
   margin: 0;
 }
 
+.ai-summary-box__editor {
+  width: 100%;
+  font-size: var(--font-size-xs);
+  line-height: 1.55;
+  color: var(--color-text-main);
+  background-color: #ffffff;
+  padding: var(--spacing-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid #93c5fd;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.ai-summary-box__footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+
+.ai-summary-box__disclaimer {
+  font-size: 11px;
+  font-weight: var(--font-weight-medium);
+  color: #475569;
+  font-style: italic;
+}
+
 .ai-summary-box__actions {
   display: flex;
   gap: var(--spacing-2);
   align-items: center;
+  flex-wrap: wrap;
 }
 
 @keyframes aiPulse {
@@ -351,6 +380,11 @@
 }
 
 @media (max-width: 640px) {
+  .ai-summary-box__footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
   .ai-summary-box__actions {
     width: 100%;
     flex-direction: column;

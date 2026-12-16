@@ -49,8 +49,23 @@ const queryCaseEntrySchema = z.object({
   visibility: z.enum(ENTRY_VISIBILITIES).optional()
 });
 
+const caseIdParamSchema = z.object({
+  id: z.string().uuid('Invalid case ID format')
+});
+
+const aiSummaryFeedbackSchema = z.object({
+  action: z.enum(['edited', 'copied', 'ignored'], {
+    errorMap: () => ({ message: 'action must be one of: edited, copied, ignored' })
+  }),
+  method: z.string().trim().min(1).max(64).default('unknown'),
+  model: z.string().trim().min(1).max(120).default('unknown'),
+  latencyMs: z.coerce.number().min(0).max(600000).default(0)
+});
+
 module.exports = {
   createCaseEntrySchema,
   updateCaseEntrySchema,
-  queryCaseEntrySchema
+  queryCaseEntrySchema,
+  caseIdParamSchema,
+  aiSummaryFeedbackSchema
 };

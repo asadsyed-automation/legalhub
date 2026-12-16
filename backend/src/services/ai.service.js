@@ -1,14 +1,30 @@
 const config = require('../config/env');
 
 /**
- * Service to interface with the Python FastAPI AI Document Summarizer & Bilingual Search microservice.
- * Uses Node 20 built-in global fetch with AbortSignal timeout and heuristic fallback.
+ * Service to interface with the private Python FastAPI AI microservice.
+ * Uses Node 20 built-in global fetch with AbortController hard timeouts
+ * and a shared-secret header so the AI service stays private.
  */
 
-const REQUEST_TIMEOUT_MS = 8000;
+const DEFAULT_TIMEOUT_MS = config.aiRequestTimeoutMs || 10000;
 
 /**
- * Heuristic fallback summarizer if AI service is offline or warming up.
+ * Builds private service-to-service HTTP headers.
+ *
+ * @returns {Record<string, string>}
+ */
+const buildAiHeaders = () => {
+  const headers = {
+    'Content-Type': 'application/json'
+  };
+  if (config.aiServiceSharedSecret) {
+    headers['X-AI-Service-Secret'] = config.aiServiceSharedSecret;
+  }
+  return headers;
+};
+
+/**
+ * Heuristic fallback summarizer used only by legacy document endpoints.
  */
 const heuristicSummarize = (text, maxLength = 250) => {
   const urduMatch = text.match(/[\u0600-\u06FF]/g);
@@ -90,6 +106,79 @@ const heuristicSearch = (query, documents, topK = 10) => {
 };
 
 /**
+ * Summarizes prior petition diary entries via the private FastAPI Petition History Tracker.
+ * Enforces a hard 10-second timeout and never invents text if the AI service fails or times out.
+ *
+ * @param {object} params
+ * @param {string} params.text - Concatenated earlier diary entries of a single case
+ * @param {number} [params.maxSentences=3] - Target sentence cap (2 to 3 sentences)
+ * @param {number} [params.timeoutMs=10000] - Hard timeout in milliseconds
+ * @returns {Promise<{ available: boolean, hasSummary: boolean, summary: string|null, method: string, model: string, latencyMs: number, reason?: string }>}
+ */
+const summarizePetitionHistory = async ({
+  text,
+  maxSentences = 3,
+  timeoutMs = DEFAULT_TIMEOUT_MS
+}) => {
+  const startMs = Date.now();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch(`${config.aiServiceUrl}/api/v1/ai/petition-summary`, {
+      method: 'POST',
+      headers: buildAiHeaders(),
+      body: JSON.stringify({
+        text,
+        max_sentences: maxSentences
+      }),
+      signal: controller.signal
+    });
+
+    clearTimeout(timeoutId);
+    const elapsedMs = Date.now() - startMs;
+
+    if (!res.ok) {
+      return {
+        available: false,
+        hasSummary: false,
+        summary: null,
+        method: 'none',
+        model: 'none',
+        latencyMs: elapsedMs,
+        reason: `ai_http_${res.status}`
+      };
+    }
+
+    const data = await res.json();
+    const hasSummary = Boolean(data && data.has_summary && data.summary && data.summary !== 'no summary');
+
+    return {
+      available: true,
+      hasSummary,
+      summary: hasSummary ? String(data.summary).trim() : 'no summary',
+      method: data?.method || 'baseline',
+      model: data?.model || 'legalhub-baseline-v1',
+      latencyMs: typeof data?.latency_ms === 'number' ? data.latency_ms : elapsedMs
+    };
+  } catch (err) {
+    clearTimeout(timeoutId);
+    const elapsedMs = Date.now() - startMs;
+    const isTimeout = err?.name === 'AbortError' || /abort|timeout/i.test(err?.message || '');
+
+    return {
+      available: false,
+      hasSummary: false,
+      summary: null,
+      method: 'none',
+      model: 'none',
+      latencyMs: elapsedMs,
+      reason: isTimeout ? 'timeout' : 'unavailable'
+    };
+  }
+};
+
+/**
  * Summarize a legal text document via FastAPI AI service.
  *
  * @param {object} params
@@ -104,14 +193,12 @@ const summarizeDocument = async ({ text, language = 'auto', maxLength = 250 }) =
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
 
   try {
     const res = await fetch(`${config.aiServiceUrl}/api/v1/ai/summarize`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
+      headers: buildAiHeaders(),
       body: JSON.stringify({
         text,
         language,
@@ -163,14 +250,12 @@ const searchDocuments = async ({ query, documents, topK = 10 }) => {
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
 
   try {
     const res = await fetch(`${config.aiServiceUrl}/api/v1/ai/search`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
+      headers: buildAiHeaders(),
       body: JSON.stringify({
         query,
         documents,
@@ -199,6 +284,7 @@ const searchDocuments = async ({ query, documents, topK = 10 }) => {
 };
 
 module.exports = {
+  summarizePetitionHistory,
   summarizeDocument,
   searchDocuments,
   heuristicSummarize,

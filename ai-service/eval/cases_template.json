@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.0",
+  "description": "Synthetic case history dataset template for SRS AI-02 / AIR-03 evaluation. NEVER include real client names, CNICs, or real court files.",
+  "target_distribution": {
+    "civil": 10,
+    "family": 10,
+    "criminal": 10,
+    "total_cases": 30,
+    "entries_per_case": "3 to 6",
+    "words_per_case": "100 to 300"
+  },
+  "field_schema": {
+    "case_id": "Unique synthetic ID (e.g. SYNTH-CIVIL-001 to 010, SYNTH-FAMILY-001 to 010, SYNTH-CRIM-001 to 010)",
+    "category": "civil | family | criminal",
+    "court": "Synthetic Pakistani court label",
+    "case_title": "Fictional party A vs Fictional party B",
+    "synthetic_data_only": true,
+    "entries": [
+      {
+        "entry_date": "YYYY-MM-DD",
+        "entry_type": "petition | order | note",
+        "title": "Short heading",
+        "body": "Plain English entry describing court event, order, or next date"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "case_id": "SYNTH-CIVIL-001",
+      "category": "civil",
+      "court": "Sample Civil Court Alpha",
+      "case_title": "Fictional Plaintiff A vs Fictional Defendant B (Sample Property Suit)",
+      "synthetic_data_only": true,
+      "entries": [
+        {
+          "entry_date": "2026-09-12",
+          "entry_type": "petition",
+          "title": "Plaint Filed for Specific Performance",
+          "body": "Fictional Plaintiff A filed a civil suit for specific performance of an agreement dated 02-05-2025 regarding Plot No. 12. Notice was issued to Fictional Defendant B for 28-09-2026."
+        },
+        {
+          "entry_date": "2026-09-28",
+          "entry_type": "order",
+          "title": "Counsel Appearance and Time for Written Statement",
+          "body": "Counsel for Fictional Defendant B appeared and requested time to submit the written statement. The court granted adjournment until 14-10-2026."
+        },
+        {
+          "entry_date": "2026-10-14",
+          "entry_type": "order",
+          "title": "Written Statement Filed and Interim Stay Granted",
+          "body": "Written statement was placed on record. Arguments on the interim stay application under Order 39 Rule 1 CPC were heard. Court granted status quo stay order and fixed the case for framing of issues on 02-11-2026."
+        }
+      ]
+    },
+    {
+      "case_id": "SYNTH-CRIM-001",
+      "category": "criminal",
+      "court": "Sample Sessions Court Beta",
+      "case_title": "State vs Fictional Accused C (Sample Bail Petition)",
+      "synthetic_data_only": true,
+      "entries": [
+        {
+          "entry_date": "2026-10-01",
+          "entry_type": "petition",
+          "title": "Post-Arrest Bail Petition Under Section 497 CrPC",
+          "body": "Post-arrest bail petition moved in synthetic FIR No. 101/26 registered under Section 420 PPC. Notice issued to the prosecution and police record summoned for 10-10-2026."
+        },
+        {
+          "entry_date": "2026-10-10",
+          "entry_type": "note",
+          "title": "Record Not Received",
+          "body": "Investigating officer did not produce the case file in court. Matter adjourned to 19-10-2026 with warning to produce complete police record."
+        },
+        {
+          "entry_date": "2026-10-19",
+          "entry_type": "order",
+          "title": "Arguments Heard and Bail Granted",
+          "body": "Police record produced and both sides heard on merits. Court held that offence requires further inquiry, granted bail subject to surety bonds of Rs. 50,000, and directed trial proceedings to start on 05-11-2026."
+        }
+      ]
+    }
+  ]
+}

@@ -40,11 +40,15 @@ export const CaseEntriesTab = ({ caseId, isLawyer }) => {
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState(null);
 
-  // AI Assistant State (FE-12)
+  // AI Petition History Tracker State (FE-12 / AI-01..03)
   const [aiLoading, setAiLoading] = useState(false);
   const [aiAvailable, setAiAvailable] = useState(null);
+  const [aiHasSummary, setAiHasSummary] = useState(false);
   const [aiSummary, setAiSummary] = useState(null);
+  const [aiMeta, setAiMeta] = useState({ method: 'none', model: 'none', latencyMs: 0 });
   const [aiDismissed, setAiDismissed] = useState(false);
+  const [isEditingAi, setIsEditingAi] = useState(false);
+  const [aiEditedLogged, setAiEditedLogged] = useState(false);
 
   const fetchEntries = useCallback(async () => {
     setLoading(true);
@@ -90,26 +94,41 @@ export const CaseEntriesTab = ({ caseId, isLawyer }) => {
     setFormError(null);
     setIsModalOpen(true);
 
-    // AI Analysis (FE-12):
-    // Only if lawyer, new entry, and case already has previous entries.
-    // The form never waits for AI (non-blocking background call).
-    if (isLawyer && entries.length > 0) {
+    // AI Petition History Tracker (AI-01):
+    // Only for lawyers/assigned associates opening a new entry modal.
+    // Non-blocking call routed strictly through the authenticated backend.
+    if (isLawyer) {
       setAiLoading(true);
       setAiAvailable(null);
+      setAiHasSummary(false);
       setAiSummary(null);
+      setAiMeta({ method: 'none', model: 'none', latencyMs: 0 });
       setAiDismissed(false);
+      setIsEditingAi(false);
+      setAiEditedLogged(false);
 
       aiApi
-        .summarizePreviousEntries(entries)
+        .getPetitionSummary(caseId)
         .then((result) => {
-          if (result && result.available && result.summary) {
+          setAiMeta({
+            method: result?.method || 'none',
+            model: result?.model || 'none',
+            latencyMs: result?.latencyMs || 0,
+          });
+          if (result && result.available && result.hasSummary && result.summary) {
             setAiSummary(result.summary);
+            setAiHasSummary(true);
+            setAiAvailable(true);
+          } else if (result && result.available && !result.hasSummary) {
+            setAiHasSummary(false);
             setAiAvailable(true);
           } else {
+            setAiHasSummary(false);
             setAiAvailable(false);
           }
         })
         .catch(() => {
+          setAiHasSummary(false);
           setAiAvailable(false);
         })
         .finally(() => {
@@ -118,6 +137,7 @@ export const CaseEntriesTab = ({ caseId, isLawyer }) => {
     } else {
       setAiLoading(false);
       setAiAvailable(null);
+      setAiHasSummary(false);
       setAiSummary(null);
       setAiDismissed(true);
     }
@@ -136,8 +156,10 @@ export const CaseEntriesTab = ({ caseId, isLawyer }) => {
     // Editing existing entries never triggers or shows AI box
     setAiLoading(false);
     setAiAvailable(null);
+    setAiHasSummary(false);
     setAiSummary(null);
     setAiDismissed(true);
+    setIsEditingAi(false);
   };
 
   const handleCloseModal = () => {
@@ -146,21 +168,52 @@ export const CaseEntriesTab = ({ caseId, isLawyer }) => {
     setFormError(null);
     setAiLoading(false);
     setAiAvailable(null);
+    setAiHasSummary(false);
     setAiSummary(null);
     setAiDismissed(false);
+    setIsEditingAi(false);
   };
 
-  const handleUseAiAsNote = () => {
+  const handleToggleEditAi = () => {
+    if (!isEditingAi) {
+      setIsEditingAi(true);
+      if (!aiEditedLogged) {
+        setAiEditedLogged(true);
+        aiApi.logPetitionSummaryFeedback(caseId, {
+          action: 'edited',
+          ...aiMeta,
+        });
+      }
+    } else {
+      setIsEditingAi(false);
+    }
+  };
+
+  const handleCopyIntoEntry = () => {
     if (!aiSummary) return;
     setFormBody((prev) => {
       const cleanPrev = (prev || '').trim();
       if (!cleanPrev) return aiSummary;
       return `${cleanPrev}\n\n${aiSummary}`;
     });
+    if (!aiEditedLogged) {
+      aiApi.logPetitionSummaryFeedback(caseId, {
+        action: 'copied',
+        ...aiMeta,
+      });
+    }
+    setIsEditingAi(false);
     setAiDismissed(true);
   };
 
   const handleIgnoreAi = () => {
+    if (aiHasSummary) {
+      aiApi.logPetitionSummaryFeedback(caseId, {
+        action: 'ignored',
+        ...aiMeta,
+      });
+    }
+    setIsEditingAi(false);
     setAiDismissed(true);
   };
 
@@ -427,19 +480,19 @@ export const CaseEntriesTab = ({ caseId, isLawyer }) => {
                   </div>
                 )}
 
-                {/* AI Summary Box (FE-12) */}
-                {isLawyer && !editingEntry && entries.length > 0 && !aiDismissed && (
+                {/* AI Petition History Tracker Box (AI-01..03, AIR-05..07) */}
+                {isLawyer && !editingEntry && !aiDismissed && (
                   <div className="ai-summary-container">
                     {aiLoading && (
                       <div className="ai-summary-box--loading ai-summary-pulse">
                         <SparklesIcon size={16} color="var(--color-primary, #2563eb)" />
-                        <span>AI is analyzing previous entries...</span>
+                        <span>Summarizing earlier case entries...</span>
                       </div>
                     )}
 
                     {!aiLoading && aiAvailable === false && (
-                      <div className="ai-summary-box--unavailable">
-                        <span>AI summary is not available right now. Enter the entry manually.</span>
+                      <div className="ai-summary-box--unavailable" role="status">
+                        <span>AI summary is unavailable right now. Continue entering your diary entry manually.</span>
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
@@ -452,12 +505,27 @@ export const CaseEntriesTab = ({ caseId, isLawyer }) => {
                       </div>
                     )}
 
-                    {!aiLoading && aiAvailable === true && aiSummary && (
+                    {!aiLoading && aiAvailable === true && !aiHasSummary && (
+                      <div className="ai-summary-box--unavailable" role="status">
+                        <span>No summary available (this case has insufficient earlier diary entries).</span>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={handleIgnoreAi}
+                          aria-label="Dismiss notice"
+                          style={{ padding: '2px 8px', fontSize: '11px' }}
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    )}
+
+                    {!aiLoading && aiAvailable === true && aiHasSummary && aiSummary !== null && (
                       <div className="ai-summary-box" aria-live="polite">
                         <div className="ai-summary-box__header">
                           <div className="ai-summary-box__title-row">
                             <SparklesIcon size={16} color="#1e3a8a" />
-                            <h4 className="ai-summary-box__title">Last Hearing Summary (AI Generated)</h4>
+                            <h4 className="ai-summary-box__title">Petition History Summary</h4>
                             <span className="ai-summary-box__badge">AI generated, please verify</span>
                           </div>
                           <button
@@ -469,22 +537,44 @@ export const CaseEntriesTab = ({ caseId, isLawyer }) => {
                             <CloseIcon size={14} />
                           </button>
                         </div>
-                        <p className="ai-summary-box__body">{aiSummary}</p>
-                        <div className="ai-summary-box__actions">
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            onClick={handleUseAiAsNote}
-                          >
-                            Use as note
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={handleIgnoreAi}
-                          >
-                            Ignore
-                          </button>
+
+                        {isEditingAi ? (
+                          <textarea
+                            className="ai-summary-box__editor"
+                            rows={3}
+                            value={aiSummary}
+                            onChange={(e) => setAiSummary(e.target.value)}
+                            aria-label="Edit AI summary text"
+                          />
+                        ) : (
+                          <p className="ai-summary-box__body">{aiSummary}</p>
+                        )}
+
+                        <div className="ai-summary-box__footer">
+                          <span className="ai-summary-box__disclaimer">Informational, not legal advice</span>
+                          <div className="ai-summary-box__actions">
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={handleToggleEditAi}
+                            >
+                              {isEditingAi ? 'Save edit' : 'Edit'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={handleCopyIntoEntry}
+                            >
+                              Copy into entry
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={handleIgnoreAi}
+                            >
+                              Ignore
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}

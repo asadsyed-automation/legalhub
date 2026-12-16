@@ -95,7 +95,11 @@ const config = {
   mailFrom: process.env.MAIL_FROM || 'LegalHub <onboarding@resend.dev>',
   resendApiKey: process.env.RESEND_API_KEY || '',
   requireEmailVerification: process.env.REQUIRE_EMAIL_VERIFICATION === 'true',
-  aiServiceUrl: process.env.AI_SERVICE_URL || 'http://localhost:8000'
+  aiServiceUrl: process.env.AI_SERVICE_URL || 'http://localhost:8000',
+  aiServiceSharedSecret:
+    process.env.AI_SERVICE_SHARED_SECRET ||
+    (process.env.NODE_ENV === 'test' ? 'test_ai_shared_secret' : ''),
+  aiRequestTimeoutMs: parseInt(process.env.AI_REQUEST_TIMEOUT_MS, 10) || 10000
 };
 
 module.exports = config;

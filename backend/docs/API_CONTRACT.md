@@ -3587,6 +3587,110 @@ All endpoints in this section are protected by JWT and strictly restricted to ac
 * **Access:** Protected (`Authorization: Bearer <firm_jwt>`)
 * **Success Response (200 OK):** Returns matching verified advocates.
 
+---
+
+## 23. AI Petition History Tracker (`/api/v1/cases/:id/ai-summary`)
+
+> **MVP Scope Note:** The Petition History Tracker is the **only** AI feature exposed in the LegalHub MVP UI. Legacy endpoints in Sections 16.5 and 16.6 (`POST /cases/:id/documents/:documentId/summarize` and `GET /cases/:id/search-documents`) remain hidden from the frontend UI.
+
+### 23.1 Generate Ephemeral Petition History Summary
+* **Method & Path:** `POST /cases/:id/ai-summary`
+* **Access:** Protected (`Authorization: Bearer <lawyer_or_firm_jwt>`, `requireApprovedLawyer`, per-user rate limit: `20` requests per `15` minutes)
+* **Access Rules:**
+  * **Owning Advocate / Managing Firm (`lawyerId`) or Assigned Firm Associate (`assignedLawyerId`):** Allowed (`200 OK`). Reads up to the latest 10 diary entries (`private` and `shared`) belonging **strictly** to `:id` (`caseId`).
+  * **Other Lawyers / Linked Client / Unlinked Client / Administrator:** `403 Forbidden`.
+  * **Non-existent Case UUID:** `404 Not Found`.
+* **Behavior & Guarantees:**
+  * **Short-Circuit Empty/Short Input:** If the case has `0` earlier entries or fewer than `30` characters / `5` words total, returns `hasSummary: false, summary: "no summary"` immediately **without** calling `ai-service`.
+  * **Zero DB Persistence:** The generated summary is returned ephemerally and is **never** inserted into `case_entries` or any database table.
+  * **Private Service Auth & Timeout:** Backend calls private FastAPI `POST /api/v1/ai/petition-summary` with `X-AI-Service-Secret` and a hard `10000 ms` timeout. On timeout/service outage, returns HTTP `200 OK` with `available: false` so the diary form stays non-blocking.
+* **Success Response (200 OK — Summary Available):**
+```json
+{
+  "success": true,
+  "data": {
+    "available": true,
+    "hasSummary": true,
+    "summary": "Arguments heard on stay application and status quo order was granted until 12-11-2026. Next date fixed for framing of issues on 12-11-2026.",
+    "method": "baseline",
+    "model": "legalhub-baseline-v1",
+    "latencyMs": 12.4,
+    "entryCount": 2,
+    "reason": null,
+    "disclaimer": "AI generated, please verify. Informational, not legal advice."
+  }
+}
+```
+* **Success Response (200 OK — Insufficient Entries):**
+```json
+{
+  "success": true,
+  "data": {
+    "available": true,
+    "hasSummary": false,
+    "summary": "no summary",
+    "method": "none",
+    "model": "none",
+    "latencyMs": 0,
+    "entryCount": 0,
+    "reason": "insufficient_entries",
+    "disclaimer": "AI generated, please verify. Informational, not legal advice."
+  }
+}
+```
+* **Success Response (200 OK — Timeout / AI Service Unavailable):**
+```json
+{
+  "success": true,
+  "data": {
+    "available": false,
+    "hasSummary": false,
+    "summary": null,
+    "method": "none",
+    "model": "none",
+    "latencyMs": 10002,
+    "entryCount": 2,
+    "reason": "timeout",
+    "disclaimer": "AI generated, please verify. Informational, not legal advice."
+  }
+}
+```
+* **Common Errors:**
+  * `400 Bad Request`: Invalid UUID parameter (`Invalid case ID format`).
+  * `401 Unauthorized`: Missing or invalid JWT.
+  * `403 Forbidden`: Client, admin, unapproved advocate, or unrelated lawyer.
+  * `404 Not Found`: Case file not found.
+  * `429 Too Many Requests`: User exceeded 20 AI summary requests in 15 minutes.
+
+### 23.2 Log AI Summary Feedback Metadata
+* **Method & Path:** `POST /cases/:id/ai-summary/feedback`
+* **Access:** Protected (`Authorization: Bearer <lawyer_or_firm_jwt>`, `requireApprovedLawyer`, owning/assigned advocate only)
+* **Privacy Rule:** Logs **metadata only** (`action`, `method`, `model`, `latencyMs`, `caseId`, `userId`). Any text fields sent by clients are stripped by Zod and never logged or stored.
+* **Request Body:**
+```json
+{
+  "action": "edited",
+  "method": "baseline",
+  "model": "legalhub-baseline-v1",
+  "latencyMs": 14
+}
+```
+  * `action`: Enum (`"edited" | "copied" | "ignored"`).
+* **Success Response (200 OK):**
+```json
+{
+  "success": true,
+  "data": {
+    "recorded": true,
+    "action": "edited",
+    "method": "baseline",
+    "model": "legalhub-baseline-v1",
+    "latencyMs": 14
+  }
+}
+```
+
+
 
 
 

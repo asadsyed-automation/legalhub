@@ -716,6 +716,13 @@ Direct communications between litigants and advocates within consultation bookin
 | `messages_case_id_created_at_idx` | `messages` | `(caseId, createdAt DESC)` | Composite B-Tree | High-speed reverse-chronological case message history |
 | `messages_sender_id_created_at_idx` | `messages` | `(senderId, createdAt)` | Composite B-Tree | Audit logging of sent communications |
 
+---
+
+## 4. Ephemeral Features (Zero Database Persistence)
+
+* **AI Petition History Tracker (`POST /api/v1/cases/:id/ai-summary`):** Reads `case_entries` (filtered strictly by `caseId`) on demand to produce a temporary 2–3 sentence summary. In accordance with **AIR-06**, generated AI summaries are **never** stored in `case_entries` or any database table; only entries manually submitted by the advocate via `POST /api/v1/cases/:id/entries` are persisted. Interaction feedback (`edited`, `copied`, `ignored`, `model`, `latencyMs`) is emitted strictly as structured metadata logs (`AIR-07`) with zero case or summary text.
+
+
 
 
 
