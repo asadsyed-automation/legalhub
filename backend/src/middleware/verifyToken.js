@@ -24,13 +24,17 @@ const verifyToken = async (req, res, next) => {
     const decoded = jwt.verify(token, config.jwtSecret);
     req.user = decoded;
 
-    // Check if user exists in database and if account is suspended
+    // Check if user still exists in database and is not suspended
     if (decoded && decoded.id) {
       const user = await User.findByPk(decoded.id, {
         attributes: ['id', 'isActive', 'suspensionReason']
       });
 
-      if (user && user.isActive === false) {
+      if (!user) {
+        return next(new AppError('User account no longer exists', 401));
+      }
+
+      if (user.isActive === false) {
         return next(
           new AppError(
             user.suspensionReason

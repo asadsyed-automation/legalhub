@@ -7,6 +7,7 @@ const {
 } = require('../../models');
 const { ROLES } = require('../../constants');
 const AppError = require('../../utils/AppError');
+const { assertCaseReadAccess } = require('./caseAccess');
 
 /**
  * Merges case entries, hearings, documents, and status events into a unified chronological timeline.
@@ -34,19 +35,7 @@ const getCaseTimeline = async (caseId, user, query = {}) => {
     throw new AppError('Case file not found', 404);
   }
 
-  if (user.role === ROLES.LAWYER && caseRecord.lawyerId !== user.id) {
-    throw new AppError(
-      'Forbidden: You cannot access the timeline for a case belonging to another chamber',
-      403
-    );
-  }
-
-  if (user.role === ROLES.CLIENT && caseRecord.clientId !== user.id) {
-    throw new AppError(
-      'Forbidden: You cannot access the timeline for a case not linked to your account',
-      403
-    );
-  }
+  assertCaseReadAccess(caseRecord, user, 'case timelines');
 
   const isClient = user.role === ROLES.CLIENT;
   const sharedFilter = isClient ? { visibility: 'shared' } : {};

@@ -26,6 +26,9 @@ const { healthCheck } = require('./modules/auth/auth.controller');
 
 const app = express();
 
+// Trust first reverse proxy (Render/Vercel edge) so express-rate-limit reads real client IP
+app.set('trust proxy', 1);
+
 // 1. Security HTTP Headers
 app.use(helmet());
 

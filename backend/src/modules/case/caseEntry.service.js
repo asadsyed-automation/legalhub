@@ -1,6 +1,7 @@
 const { Case, CaseEntry } = require('../../models');
 const { ROLES } = require('../../constants');
 const AppError = require('../../utils/AppError');
+const { isPractitioner, assertCaseWriteAccess, assertCaseReadAccess } = require('./caseAccess');
 
 /**
  * Whitelist projection function to shield internal advocate fields from clients.
@@ -32,7 +33,7 @@ const projectCaseEntryForClient = (entry) => {
  * @returns {Promise<object>} Created case entry
  */
 const createEntry = async (caseId, user, payload) => {
-  if (user.role !== ROLES.LAWYER) {
+  if (!isPractitioner(user)) {
     throw new AppError('Forbidden: Only advocates can create case diary entries', 403);
   }
 
@@ -41,9 +42,7 @@ const createEntry = async (caseId, user, payload) => {
     throw new AppError('Case file not found', 404);
   }
 
-  if (caseRecord.lawyerId !== user.id) {
-    throw new AppError('Forbidden: You can only add diary entries to your own case files', 403);
-  }
+  assertCaseWriteAccess(caseRecord, user, 'Forbidden: You can only add diary entries to your own case files');
 
   const entry = await CaseEntry.create({
     caseId,
@@ -75,13 +74,7 @@ const getEntries = async (caseId, user, query = {}) => {
     throw new AppError('Case file not found', 404);
   }
 
-  if (user.role === ROLES.LAWYER && caseRecord.lawyerId !== user.id) {
-    throw new AppError('Forbidden: You cannot access entries for a case belonging to another chamber', 403);
-  }
-
-  if (user.role === ROLES.CLIENT && caseRecord.clientId !== user.id) {
-    throw new AppError('Forbidden: You cannot access entries for a case not linked to your account', 403);
-  }
+  assertCaseReadAccess(caseRecord, user, 'case diary entries');
 
   const page = query.page || 1;
   const limit = query.limit || 10;
@@ -143,7 +136,7 @@ const getEntries = async (caseId, user, query = {}) => {
  * @returns {Promise<object>} Updated case entry
  */
 const updateEntry = async (caseId, entryId, user, payload) => {
-  if (user.role !== ROLES.LAWYER) {
+  if (!isPractitioner(user)) {
     throw new AppError('Forbidden: Only advocates can modify case diary entries', 403);
   }
 
@@ -152,9 +145,7 @@ const updateEntry = async (caseId, entryId, user, payload) => {
     throw new AppError('Case file not found', 404);
   }
 
-  if (caseRecord.lawyerId !== user.id) {
-    throw new AppError('Forbidden: You can only modify entries in your own case files', 403);
-  }
+  assertCaseWriteAccess(caseRecord, user, 'Forbidden: You can only modify entries in your own case files');
 
   const entry = await CaseEntry.findOne({
     where: { id: entryId, caseId }

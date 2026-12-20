@@ -2,6 +2,7 @@ const { Op } = require('sequelize');
 const { Case, Hearing } = require('../../models');
 const { ROLES } = require('../../constants');
 const AppError = require('../../utils/AppError');
+const { isPractitioner, canPractitionerAccessCase, assertCaseWriteAccess, assertCaseReadAccess } = require('./caseAccess');
 
 /**
  * Whitelist projection function to shield internal advocate notes from clients.
@@ -50,7 +51,7 @@ const projectHearingForClient = (hearing) => {
  * @returns {Promise<object>} Created hearing
  */
 const createHearing = async (caseId, user, payload) => {
-  if (user.role !== ROLES.LAWYER) {
+  if (!isPractitioner(user)) {
     throw new AppError('Forbidden: Only advocates can schedule court hearings', 403);
   }
 
@@ -59,9 +60,7 @@ const createHearing = async (caseId, user, payload) => {
     throw new AppError('Case file not found', 404);
   }
 
-  if (caseRecord.lawyerId !== user.id) {
-    throw new AppError('Forbidden: You can only schedule hearings for your own case files', 403);
-  }
+  assertCaseWriteAccess(caseRecord, user, 'Forbidden: You can only schedule hearings for your own case files');
 
   const hearing = await Hearing.create({
     caseId,
@@ -98,13 +97,7 @@ const getCaseHearings = async (caseId, user, query = {}) => {
     throw new AppError('Case file not found', 404);
   }
 
-  if (user.role === ROLES.LAWYER && caseRecord.lawyerId !== user.id) {
-    throw new AppError('Forbidden: You cannot access hearings for a case belonging to another chamber', 403);
-  }
-
-  if (user.role === ROLES.CLIENT && caseRecord.clientId !== user.id) {
-    throw new AppError('Forbidden: You cannot access hearings for a case not linked to your account', 403);
-  }
+  assertCaseReadAccess(caseRecord, user, 'court hearings');
 
   const page = query.page || 1;
   const limit = query.limit || 20;
@@ -159,7 +152,7 @@ const getCaseHearings = async (caseId, user, query = {}) => {
  * @returns {Promise<object>} Updated hearing
  */
 const updateHearing = async (caseId, hearingId, user, payload) => {
-  if (user.role !== ROLES.LAWYER) {
+  if (!isPractitioner(user)) {
     throw new AppError('Forbidden: Only advocates can modify court hearings', 403);
   }
 
@@ -168,9 +161,7 @@ const updateHearing = async (caseId, hearingId, user, payload) => {
     throw new AppError('Case file not found', 404);
   }
 
-  if (caseRecord.lawyerId !== user.id) {
-    throw new AppError('Forbidden: You can only modify hearings in your own case files', 403);
-  }
+  assertCaseWriteAccess(caseRecord, user, 'Forbidden: You can only modify hearings in your own case files');
 
   const hearing = await Hearing.findOne({
     where: { id: hearingId, caseId }
@@ -204,7 +195,7 @@ const updateHearing = async (caseId, hearingId, user, payload) => {
  * @returns {Promise<object>} Updated hearing
  */
 const quickOutcomeHearing = async (hearingId, user, payload) => {
-  if (user.role !== ROLES.LAWYER) {
+  if (!isPractitioner(user)) {
     throw new AppError('Forbidden: Only advocates can record hearing outcomes', 403);
   }
 
@@ -216,7 +207,7 @@ const quickOutcomeHearing = async (hearingId, user, payload) => {
     throw new AppError('Hearing record not found', 404);
   }
 
-  if (!hearing.case || hearing.case.lawyerId !== user.id) {
+  if (!hearing.case || !canPractitionerAccessCase(hearing.case, user)) {
     throw new AppError('Forbidden: You can only record outcomes for your own chamber hearings', 403);
   }
 
@@ -252,8 +243,11 @@ const listHearingsAcrossCases = async (user, query = {}) => {
   const hearingWhere = {};
   const caseWhere = {};
 
-  if (user.role === ROLES.LAWYER) {
-    caseWhere.lawyerId = user.id;
+  if (isPractitioner(user)) {
+    caseWhere[Op.or] = [
+      { lawyerId: user.id },
+      { assignedLawyerId: user.id }
+    ];
   } else if (user.role === ROLES.CLIENT) {
     caseWhere.clientId = user.id;
     hearingWhere.visibility = 'shared';

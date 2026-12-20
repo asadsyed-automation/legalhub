@@ -1,6 +1,7 @@
 const { Case, FeeAgreement, FeePayment } = require('../../models');
 const { ROLES } = require('../../constants');
 const AppError = require('../../utils/AppError');
+const { isPractitioner, assertCaseWriteAccess, assertCaseReadAccess } = require('./caseAccess');
 
 /**
  * Upserts (creates or updates) the fee agreement for a case file.
@@ -16,7 +17,7 @@ const upsertFeeAgreement = async (caseId, user, payload) => {
     throw new AppError('Forbidden: Administrators cannot modify fee agreements', 403);
   }
 
-  if (user.role !== ROLES.LAWYER) {
+  if (!isPractitioner(user)) {
     throw new AppError('Forbidden: Only approved advocates can set fee agreements', 403);
   }
 
@@ -25,9 +26,7 @@ const upsertFeeAgreement = async (caseId, user, payload) => {
     throw new AppError('Case file not found', 404);
   }
 
-  if (caseRecord.lawyerId !== user.id) {
-    throw new AppError('Forbidden: You can only set fee agreements for your own case files', 403);
-  }
+  assertCaseWriteAccess(caseRecord, user, 'Forbidden: You can only set fee agreements for your own case files');
 
   let agreement = await FeeAgreement.findOne({ where: { caseId } });
 
@@ -64,7 +63,7 @@ const recordFeePayment = async (caseId, user, payload) => {
     throw new AppError('Forbidden: Administrators cannot record fee payments', 403);
   }
 
-  if (user.role !== ROLES.LAWYER) {
+  if (!isPractitioner(user)) {
     throw new AppError('Forbidden: Only approved advocates can record fee payments', 403);
   }
 
@@ -73,9 +72,7 @@ const recordFeePayment = async (caseId, user, payload) => {
     throw new AppError('Case file not found', 404);
   }
 
-  if (caseRecord.lawyerId !== user.id) {
-    throw new AppError('Forbidden: You can only record fee payments for your own case files', 403);
-  }
+  assertCaseWriteAccess(caseRecord, user, 'Forbidden: You can only record fee payments for your own case files');
 
   const payment = await FeePayment.create({
     caseId,
@@ -110,19 +107,7 @@ const getCaseFees = async (caseId, user) => {
     throw new AppError('Case file not found', 404);
   }
 
-  if (user.role === ROLES.LAWYER && caseRecord.lawyerId !== user.id) {
-    throw new AppError(
-      'Forbidden: You cannot access fee records for a case belonging to another chamber',
-      403
-    );
-  }
-
-  if (user.role === ROLES.CLIENT && caseRecord.clientId !== user.id) {
-    throw new AppError(
-      'Forbidden: You cannot access fee records for a case not linked to your account',
-      403
-    );
-  }
+  assertCaseReadAccess(caseRecord, user, 'case fee records');
 
   const [agreement, payments] = await Promise.all([
     FeeAgreement.findOne({ where: { caseId } }),

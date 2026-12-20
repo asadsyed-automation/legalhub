@@ -5,6 +5,7 @@ const AppError = require('../../utils/AppError');
 const { validateFileSignature } = require('../../utils/fileSignature');
 const { uploadFile, getFileStream, deleteFile } = require('../../services/storage/cloudinaryStorage');
 const aiService = require('../../services/ai.service');
+const { isPractitioner, canPractitionerAccessCase, assertCaseWriteAccess, assertCaseReadAccess } = require('./caseAccess');
 
 /**
  * Whitelist projection function to shield internal storage IDs (publicId, resourceType)
@@ -43,7 +44,7 @@ const uploadDocument = async (caseId, user, file, payload) => {
     throw new AppError('Forbidden: Administrators cannot upload case documents', 403);
   }
 
-  if (user.role !== ROLES.LAWYER) {
+  if (!isPractitioner(user)) {
     throw new AppError('Forbidden: Only approved advocates can upload case documents', 403);
   }
 
@@ -56,9 +57,7 @@ const uploadDocument = async (caseId, user, file, payload) => {
     throw new AppError('Case file not found', 404);
   }
 
-  if (caseRecord.lawyerId !== user.id) {
-    throw new AppError('Forbidden: You can only upload documents to your own case files', 403);
-  }
+  assertCaseWriteAccess(caseRecord, user, 'Forbidden: You can only upload documents to your own case files');
 
   // Verify file size and magic bytes header
   const detected = validateFileSignature(file.buffer, file.mimetype, file.originalname);
@@ -107,13 +106,7 @@ const getCaseDocuments = async (caseId, user, query = {}) => {
     throw new AppError('Case file not found', 404);
   }
 
-  if (user.role === ROLES.LAWYER && caseRecord.lawyerId !== user.id) {
-    throw new AppError('Forbidden: You cannot access documents for a case belonging to another chamber', 403);
-  }
-
-  if (user.role === ROLES.CLIENT && caseRecord.clientId !== user.id) {
-    throw new AppError('Forbidden: You cannot access documents for a case not linked to your account', 403);
-  }
+  assertCaseReadAccess(caseRecord, user, 'case documents');
 
   const where = { caseId };
 
@@ -162,7 +155,7 @@ const updateDocument = async (documentId, user, payload) => {
     throw new AppError('Forbidden: Administrators cannot modify case documents', 403);
   }
 
-  if (user.role !== ROLES.LAWYER) {
+  if (!isPractitioner(user)) {
     throw new AppError('Forbidden: Only advocates can modify document metadata', 403);
   }
 
@@ -174,9 +167,7 @@ const updateDocument = async (documentId, user, payload) => {
     throw new AppError('Document not found', 404);
   }
 
-  if (doc.case.lawyerId !== user.id) {
-    throw new AppError('Forbidden: You can only modify documents in your own case files', 403);
-  }
+  assertCaseWriteAccess(doc.case, user, 'Forbidden: You can only modify documents in your own case files');
 
   if (payload.docType) doc.docType = payload.docType;
   if (payload.visibility) doc.visibility = payload.visibility;
@@ -211,8 +202,8 @@ const streamDocumentFile = async (documentId, user) => {
     throw new AppError('Document not found', 404);
   }
 
-  if (user.role === ROLES.LAWYER) {
-    if (doc.case.lawyerId !== user.id) {
+  if (isPractitioner(user)) {
+    if (!canPractitionerAccessCase(doc.case, user)) {
       throw new AppError('Forbidden: You cannot download documents belonging to another chamber', 403);
     }
   } else if (user.role === ROLES.CLIENT) {
@@ -259,13 +250,7 @@ const summarizeCaseDocument = async (caseId, documentId, user, { text, language 
     throw new AppError('Case file not found', 404);
   }
 
-  if (user.role === ROLES.LAWYER && caseRecord.lawyerId !== user.id) {
-    throw new AppError('Forbidden: You can only summarize documents in your own case files', 403);
-  }
-
-  if (user.role === ROLES.CLIENT && caseRecord.clientId !== user.id) {
-    throw new AppError('Forbidden: You can only summarize documents for a case linked to your account', 403);
-  }
+  assertCaseReadAccess(caseRecord, user, 'case documents');
 
   const doc = await Document.findOne({
     where: { id: documentId, caseId }
@@ -319,13 +304,7 @@ const searchCaseDocuments = async (caseId, user, { q, topK = 10 } = {}) => {
     throw new AppError('Case file not found', 404);
   }
 
-  if (user.role === ROLES.LAWYER && caseRecord.lawyerId !== user.id) {
-    throw new AppError('Forbidden: You can only search within your own case files', 403);
-  }
-
-  if (user.role === ROLES.CLIENT && caseRecord.clientId !== user.id) {
-    throw new AppError('Forbidden: You can only search within cases linked to your account', 403);
-  }
+  assertCaseReadAccess(caseRecord, user, 'case files');
 
   // Gather documents
   const docWhere = { caseId };
